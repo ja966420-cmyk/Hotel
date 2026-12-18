@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hotel Order</title>
+<style>
+:root{--bg:#f7f3ec;--card:#fff;--ink:#2a2118;--mute:#75685b;--line:#e2d9cb;--acc:#9c3d1f;--accInk:#fff;--ok:#2e7d4f;--ban:#f3e6d3;--err:#b3261e}
+@media (prefers-color-scheme:dark){:root{--bg:#1a1613;--card:#241e1a;--ink:#f3ece3;--mute:#a89a8b;--line:#3a312a;--acc:#e0875f;--accInk:#1d120c;--ok:#5fc08a;--ban:#33281e;--err:#ff8a80}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Georgia,"Times New Roman",serif}
+header{padding:14px 16px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px}
+header b{flex:1;font-size:19px}
+button,input{font:inherit}
+main{max-width:640px;margin:auto;padding:16px;display:grid;gap:16px}
+section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+.hide{display:none}
+h2{margin:0 0 10px;font-size:20px}
+h3{margin:18px 0 6px;font-size:16px}
+label{display:block;font-size:14px;color:var(--mute);margin:10px 0 4px}
+input{width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+.go{margin-top:10px;background:var(--acc);color:var(--accInk);border:0;padding:10px 16px;border-radius:8px;cursor:pointer}
+.go:disabled{opacity:.5;cursor:default}
+.sm{border:1px solid var(--line);background:none;color:var(--ink);border-radius:8px;padding:6px 10px;cursor:pointer}
+.line{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line)}
+.line:last-child{border:0}
+.nm{flex:1}
+.pr{color:var(--acc);font-weight:700}
+.off{opacity:.45}
+.qty{display:flex;align-items:center;gap:8px}
+.order{border:1px solid var(--line);border-radius:10px;padding:12px;margin-top:10px}
+.badge{display:inline-block;padding:2px 10px;border-radius:99px;background:var(--ban);font-size:14px}
+.badge.done{background:var(--ok);color:var(--accInk)}
+.mute{color:var(--mute)}
+.err{color:var(--err);margin-top:8px}
+.adds{display:grid;grid-template-columns:1fr 90px;gap:8px}
+</style>
+</head>
+<body>
+<header><b id="title">Hotel Menu</b><button class="sm hide" id="out">Logout</button></header>
+<main>
+  <section id="cust" class="hide">
+    <h2>Menu</h2>
+    <div id="cmenu" class="mute">Load ho raha hai...</div>
+    <h3>Aapka order</h3>
+    <div id="cart" class="mute">Kuch select nahi kiya.</div>
+    <label for="room">Room ya table number</label>
+    <input id="room" placeholder="Jaise: 204">
+    <button class="go" id="place" disabled>Order bhejo</button>
+    <div class="err" id="cerr"></div>
+    <h3>Aapke orders</h3>
+    <div id="myord" class="mute">Abhi koi order nahi.</div>
+  </section>
+
+  <section id="login" class="hide">
+    <h2>Admin login</h2>
+    <label for="em">Email</label>
+    <input id="em" type="email" autocomplete="username">
+    <label for="pw">Password</label>
+    <input id="pw" type="password" autocomplete="current-password">
+    <button class="go" id="loginBtn">Login</button>
+    <div class="err" id="lerr"></div>
+  </section>
+
+  <section id="adm" class="hide">
+    <h2>Orders</h2>
+    <div id="aord" class="mute">Abhi koi order nahi.</div>
+    <h3>Menu badlo</h3>
+    <div class="adds">
+      <input id="pn" placeholder="Dish ka naam">
+      <input id="pp" type="number" placeholder="₹">
+    </div>
+    <button class="go" id="add">Dish add karo</button>
+    <div id="amenu"></div>
+    <div class="err" id="aerr"></div>
+  </section>
+</main>
+
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
+import {getAuth,signInAnonymously,signInWithEmailAndPassword,signOut,onAuthStateChanged} from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
+import {getFirestore,collection,doc,addDoc,updateDoc,deleteDoc,onSnapshot,query,where} from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyCo1Nz6QJ7urSOprp5DmM69TAoc5xUgNB0",
+  authDomain: "hotel-room-25fac.firebaseapp.com",
+  projectId: "hotel-room-25fac",
+  storageBucket: "hotel-room-25fac.firebasestorage.app",
+  messagingSenderId: "835749500623",
+  appId: "1:835749500623:web:14be18176b9b1a6b1089ba"
+};
+const app=initializeApp(firebaseConfig),auth=getAuth(app),db=getFirestore(app);
+const $=i=>document.getElementById(i);
+const STAT=["Naya","Ban raha hai","Ready","Deliver ho gaya"];
+const isAdminPage=location.hash==="#admin";
+window.addEventListener("hashchange",()=>location.reload());
+const esc=t=>{const d=document.createElement("div");d.textContent=t;return d.innerHTML};
+const byT=(a,b)=>(a.t||0)-(b.t||0);
+const itemsText=o=>o.items.map(i=>esc(i.n)+" × "+i.q).join(", ");
+
+function beep(){try{const c=new (window.AudioContext||window.webkitAudioContext)(),o=c.createOscillator();o.frequency.value=880;o.connect(c.destination);o.start();setTimeout(()=>{o.stop();c.close()},350)}catch(e){}}
+
+/* CUSTOMER */
+let menu=[],myOrders=[],cart={},uid=null,custStarted=false;
+
+function startCustomer(){
+  $("cust").classList.remove("hide");
+  onSnapshot(collection(db,"menu"),s=>{
+    menu=s.docs.map(d=>({id:d.id,...d.data()})).sort(byT);renderMenu();
+  },e=>{$("cmenu").textContent="Menu load nahi hua: "+e.code});
+  onAuthStateChanged(auth,u=>{
+    if(!u){signInAnonymously(auth).catch(e=>{$("cerr").textContent="Login nahi hua ("+e.code+"). Firebase me Anonymous sign-in on karo."});return}
+    uid=u.uid;
+    if(custStarted)return;custStarted=true;
+    onSnapshot(query(collection(db,"orders"),where("uid","==",uid)),s=>{
+      myOrders=s.docs.map(d=>({id:d.id,...d.data()})).sort(byT).reverse();renderMy();
+    },e=>{$("myord").textContent="Orders load nahi hue: "+e.code});
+  });
+}
+function renderMenu(){
+  const m=$("cmenu");m.className="";m.innerHTML=menu.length?"":'<div class="mute">Menu abhi khaali hai.</div>';
+  menu.forEach(x=>{
+    const d=document.createElement("div");d.className="line"+(x.on?"":" off");
+    d.innerHTML='<span class="nm">'+esc(x.n)+(x.on?"":" (khatam)")+'<br><span class="pr">₹'+Number(x.p)+'</span></span>'+(x.on?'<button class="sm">+ Add</button>':"");
+    if(x.on)d.querySelector("button").onclick=()=>{cart[x.id]=(cart[x.id]||0)+1;renderCart()};
+    m.appendChild(d);
+  });
+  renderCart();
+}
+const cartItems=()=>menu.filter(m=>cart[m.id]&&m.on).map(m=>({id:m.id,n:m.n,p:m.p,q:cart[m.id]}));
+function renderCart(){
+  const its=cartItems(),c=$("cart");
+  if(!its.length){c.className="mute";c.textContent="Kuch select nahi kiya.";$("place").disabled=true;return}
+  c.className="";c.innerHTML="";let total=0;
+  its.forEach(i=>{
+    total+=i.p*i.q;
+    const d=document.createElement("div");d.className="line";
+    d.innerHTML='<span class="nm">'+esc(i.n)+'</span><span class="qty"><button class="sm">−</button>'+i.q+'<button class="sm">+</button></span><span class="pr">₹'+i.p*i.q+'</span>';
+    const b=d.querySelectorAll("button");
+    b[0].onclick=()=>{cart[i.id]--;if(cart[i.id]<=0)delete cart[i.id];renderCart()};
+    b[1].onclick=()=>{cart[i.id]++;renderCart()};
+    c.appendChild(d);
+  });
+  const t=document.createElement("div");t.innerHTML="<b>Total: ₹"+total+"</b>";c.appendChild(t);
+  $("place").disabled=false;
+}
+function renderMy(){
+  const m=$("myord");
+  if(!myOrders.length){m.className="mute";m.textContent="Abhi koi order nahi.";return}
+  m.className="";
+  m.innerHTML=myOrders.map(o=>'<div class="order"><b>Room '+esc(o.room)+'</b> <span class="badge'+(o.s===3?" done":"")+'">'+STAT[o.s]+'</span> <span class="pr">₹'+o.total+'</span><div class="mute">'+itemsText(o)+'</div></div>').join("");
+}
+$("place").onclick=async()=>{
+  const room=$("room").value.trim(),its=cartItems();
+  $("cerr").textContent="";
+  if(!room){$("cerr").textContent="Room ya table number daalo.";return}
+  if(!its.length||!uid)return;
+  const total=its.reduce((a,i)=>a+i.p*i.q,0);
+  $("place").disabled=true;
+  try{
+    await addDoc(collection(db,"orders"),{uid,room,items:its.map(i=>({n:i.n,p:i.p,q:i.q})),total,s:0,t:Date.now()});
+    cart={};renderCart();
+  }catch(e){$("cerr").textContent="Order nahi gaya ("+e.code+"). Dobara try karo.";$("place").disabled=false}
+};
+
+/* ADMIN */
+let aOrders=[],aMenu=[],admStarted=false,firstLoad=true;
+function startAdmin(){
+  $("title").textContent="Admin";
+  onAuthStateChanged(auth,u=>{
+    if(u&&!u.isAnonymous){
+      $("login").classList.add("hide");$("adm").classList.remove("hide");$("out").classList.remove("hide");
+      if(!admStarted){admStarted=true;watchAdmin()}
+    }else{
+      $("adm").classList.add("hide");$("out").classList.add("hide");$("login").classList.remove("hide");
+    }
+  });
+}
+function watchAdmin(){
+  onSnapshot(collection(db,"orders"),s=>{
+    if(!firstLoad&&s.docChanges().some(c=>c.type==="added"))beep();
+    firstLoad=false;
+    aOrders=s.docs.map(d=>({id:d.id,...d.data()})).sort(byT).reverse();renderAOrders();
+  },e=>{$("aerr").textContent="Ye account admin nahi hai ya rules galat hain ("+e.code+")"});
+  onSnapshot(collection(db,"menu"),s=>{
+    aMenu=s.docs.map(d=>({id:d.id,...d.data()})).sort(byT);renderAMenu();
+  });
+}
+function renderAOrders(){
+  const a=$("aord");
+  if(!aOrders.length){a.className="mute";a.textContent="Abhi koi order nahi.";return}
+  a.className="";a.innerHTML="";
+  aOrders.forEach(o=>{
+    const d=document.createElement("div");d.className="order";
+    d.innerHTML='<b>Room '+esc(o.room)+'</b> <span class="badge'+(o.s===3?" done":"")+'">'+STAT[o.s]+'</span> <span class="mute">'+new Date(o.t).toLocaleTimeString()+'</span><div>'+itemsText(o)+'</div><div class="pr">₹'+o.total+'</div>';
+    if(o.s<3){
+      const b=document.createElement("button");b.className="go";b.textContent="Aage: "+STAT[o.s+1];
+      b.onclick=()=>updateDoc(doc(db,"orders",o.id),{s:o.s+1}).catch(e=>$("aerr").textContent=e.code);
+      d.appendChild(b);
+    }
+    a.appendChild(d);
+  });
+}
+function renderAMenu(){
+  const am=$("amenu");
+  if(am.contains(document.activeElement)&&document.activeElement.tagName==="INPUT")return;
+  am.innerHTML="";
+  aMenu.forEach(m=>{
+    const d=document.createElement("div");d.className="line";
+    d.innerHTML='<span class="nm">'+esc(m.n)+'</span><input type="number" value="'+Number(m.p)+'" style="width:80px"><button class="sm">'+(m.on?"Khatam":"Wapas")+'</button><button class="sm">Hatao</button>';
+    const bs=d.querySelectorAll("button");
+    d.querySelector("input").onchange=e=>updateDoc(doc(db,"menu",m.id),{p:Number(e.target.value)||0});
+    bs[0].onclick=()=>updateDoc(doc(db,"menu",m.id),{on:!m.on});
+    bs[1].onclick=()=>deleteDoc(doc(db,"menu",m.id));
+    am.appendChild(d);
+  });
+}
+$("add").onclick=async()=>{
+  const n=$("pn").value.trim(),p=Number($("pp").value);
+  if(!n||!p){$("aerr").textContent="Naam aur price dono daalo.";return}
+  $("aerr").textContent="";
+  try{await addDoc(collection(db,"menu"),{n,p,on:true,t:Date.now()});$("pn").value="";$("pp").value=""}
+  catch(e){$("aerr").textContent="Add nahi hua ("+e.code+")"}
+};
+$("loginBtn").onclick=async()=>{
+  $("lerr").textContent="";
+  try{await signInWithEmailAndPassword(auth,$("em").value.trim(),$("pw").value)}
+  catch(e){$("lerr").textContent="Login nahi hua. Email ya password check karo ("+e.code+")"}
+};
+$("out").onclick=()=>signOut(auth);
+
+if(isAdminPage)startAdmin();else startCustomer();
+</script>
+</body>
+</html>
